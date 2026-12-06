@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import os
 
+import pytest
 import smoke_real_browser as smoke
 
 from orion_browser.runner import VIEW_GUARD_FOLDER
@@ -50,3 +51,18 @@ def test_skipped_closes_reads_every_close_skipped_record_of_the_smoke_browser(tm
     (audit / "2026-10-11.jsonl").write_text('{"event": "release"}\n{"event": "close-skipped", "by": "service"}\n')
     assert [r["by"] for r in smoke.skipped_closes(tmp_path / "state")] == ["tool", "service"]
     assert smoke.skipped_closes(tmp_path / "elsewhere") == []
+
+
+def test_evaluate_reads_a_bare_undefined_as_none_and_names_the_eval_on_any_other_non_json_output(monkeypatch):
+    """agent-browser prints a bare `undefined` for a script that returns no value: that is None, not a JSON error.
+    Any other output is JSON, and output that is not (empty output included) stops the run with the eval named."""
+    printed = {"void 0": "undefined", "1 + 1": "2", "({a: 1})": '{"a":1}', "JSON.stringify({b: 2})": '"{\\"b\\": 2}"',
+               "window.silent": "", "window.broken": "garbage"}
+    monkeypatch.setattr(smoke, "drive", lambda session, command, expression: printed[expression])
+    assert smoke.evaluate("smoke", "void 0") is None
+    assert smoke.evaluate("smoke", "1 + 1") == 2
+    assert smoke.evaluate("smoke", "({a: 1})") == {"a": 1}
+    assert smoke.evaluate("smoke", "JSON.stringify({b: 2})") == {"b": 2}
+    for expression in ("window.silent", "window.broken"):
+        with pytest.raises(AssertionError, match=expression):
+            smoke.evaluate("smoke", expression)

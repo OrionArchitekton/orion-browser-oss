@@ -77,9 +77,16 @@ def drive(session: str, *args: str) -> str:
 
 
 def evaluate(session: str, expression: str) -> object:
-    """agent-browser prints the value as JSON; JSON.stringify results come back as a JSON string of JSON."""
-    value = json.loads(drive(session, "eval", expression))
-    return json.loads(value) if isinstance(value, str) and value[:1] in "[{" else value
+    """agent-browser prints the value as JSON; JSON.stringify results come back as a JSON string of JSON. A script with
+    no value prints a bare `undefined`, read as None; any other output that is not JSON (empty included) stops the run."""
+    out = drive(session, "eval", expression)
+    if out == "undefined":
+        return None
+    try:
+        value = json.loads(out)
+        return json.loads(value) if isinstance(value, str) and value[:1] in "[{" else value
+    except ValueError:
+        raise AssertionError(f"eval {expression[:80]!r} printed output that is not JSON: {out[:200]!r}") from None
 
 
 def http_status(url: str, headers: dict[str, str]) -> int:
